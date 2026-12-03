@@ -1,4 +1,4 @@
-"""Lecture 10 demo: catch a logic bug with the step-by-step debugger.
+"""Lecture 9 demo: catch a logic bug with the step-by-step debugger.
 
 Open this file in PyCharm or VS Code.
 1. Click next to line 15 (total = total + price): a red dot, the breakpoint.
