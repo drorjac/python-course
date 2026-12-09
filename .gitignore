@@ -7,5 +7,6 @@
 !docs/slides/Syllabus.pdf
 *.pptx
 *.zip
+!docs/downloads/*_projects.zip
 .DS_Store
 .ipynb_checkpoints/
