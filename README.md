@@ -18,6 +18,7 @@ The lecture and recitation slides (PDF) are on the website too, next to the note
 
 Everything here is for practice. Homework is handed out and submitted on Moodle.
 To open a notebook, use the "Open in Colab" links on the website.
-All data in this repo is synthetic (made up for teaching).
+The data in this repo is synthetic (made up for teaching), except `notebooks/L11/data/`: `penguins.csv` is real
+(palmerpenguins, CC0) and `cat.png` is a photo from scikit-image (CC0).
 
 This repo is generated from a private source repo. Do not open pull requests that edit it by hand.
