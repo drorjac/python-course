@@ -7,6 +7,7 @@
 | `L12_03_project_starter.ipynb` | HW3: check-in, A mini project step 1 and step 2, HW3 and the demo: tips | mini project: income per day from `coffee_orders.csv` with a loop + filter + `int(...sum())`, then `plt.bar(days, totals)` with title and label; an empty project template (question, load, explore, numbers, a small `Group` class, plots, conclusion) |
 | `L12_04_bug_zoo.ipynb` | Bug Zoo: plotting bugs, Bug Zoo: the 2-D surprise | one cell per bug: x and y of different length in `plt.plot`, `plt.xlable` (`AttributeError`, Python suggests `'table'`), `LinearRegression().fit` with a 1-D list (`ValueError: Expected 2D array...`), each followed by a text cell with the fix |
 | `L12_05_self_exercise.ipynb` | (practice at home) | a bar chart of a menu dict, a tiny `LinearRegression`, a `Receipt` class (L10) around the L08 menu total; solutions at the end |
+| `L12_06_tiny_language_model.ipynb` | SVM: the widest street ... Try it! (section "From machine learning to ChatGPT") | `SVC(kernel="linear")` and `DecisionTreeClassifier` + `export_text` on the fruit; one neuron with a loop; `MLPClassifier((64, 32))` against `SVC()` on `load_digits`; tokens to ids; the language model in 5 steps (`split`, dictionary of dictionaries, probabilities, `random.choices`, `write()`); exercises with solutions |
 
 ## Data
 

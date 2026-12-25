@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Bullet Point: from one neuron to a language model</title>
+<meta name="description" content="A short 3D film for beginners: what is inside a language model? Arrow keys to move.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#111;--film:"Bricolage Grotesque","Avenir Next","Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#fff;color:var(--ink);font-family:var(--film)}
+canvas{position:fixed;inset:0;display:block;touch-action:manipulation}
+#say{position:fixed;left:5.5vw;bottom:13vh;width:min(39vw,640px);color:var(--ink);transition:color .5s;pointer-events:none}
+#say h1{font-weight:700;font-size:clamp(28px,4.1vw,68px);line-height:1.03;letter-spacing:-.022em;margin:0;text-wrap:balance}
+#say p{font-size:clamp(16px,1.45vw,24px);line-height:1.4;margin:.9em 0 0;max-width:34ch}
+#say.in h1,#say.in p{animation:rise .8s cubic-bezier(.2,.8,.2,1) both}
+#say.in p{animation-delay:.25s}
+@keyframes rise{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:none}}
+#ctl{position:fixed;left:5.5vw;top:7vh;color:var(--ink);font-size:17px;width:min(36vw,440px)}
+#ctl label{display:grid;grid-template-columns:auto 8.2em 1fr 2.4em;gap:.7em;align-items:center;margin:.35em 0;font-variant-numeric:tabular-nums}
+#ctl input[type=range]{width:100%;accent-color:currentColor;height:24px}
+#ctl input[type=checkbox]{width:20px;height:20px;accent-color:currentColor}
+#ctl .sum{margin-top:.7em;font-weight:700;font-size:20px;font-variant-numeric:tabular-nums}
+#ctl .big{font-size:clamp(30px,3.6vw,58px);font-weight:700;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#ctl button{font:700 17px var(--film);color:var(--ink);background:none;border:2px solid currentColor;border-radius:99px;padding:.5em 1.1em;margin-top:.8em;cursor:pointer}
+#ctl button:hover{background:color-mix(in srgb,currentColor 14%,transparent)}
+button:focus-visible,input:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+#nav{position:fixed;right:22px;bottom:3.6vh;display:flex;align-items:center;gap:4px;color:var(--ink);font-size:14px;font-variant-numeric:tabular-nums}
+#nav button{font:inherit;color:inherit;background:none;border:0;min-width:40px;height:40px;cursor:pointer;opacity:.75}
+#nav button:hover{opacity:1}
+#wipe{position:fixed;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;transform:scale(0);pointer-events:none}
+#notes{position:fixed;left:0;right:0;bottom:0;background:#14110f;color:#fff6ea;padding:20px 26vw 22px 5.5vw;font-size:20px;line-height:1.45;transform:translateY(102%);transition:transform .3s;visibility:hidden}
+#notes.on{transform:none;visibility:visible}
+body.notes #say{bottom:30vh}
+#err{position:fixed;inset:0;display:none;place-items:center;text-align:center;padding:10vw;font-size:22px;background:#fff;color:#111}
+@media (max-aspect-ratio:1/1){#say{width:89vw;bottom:11vh}#ctl{width:89vw;top:3vh}#notes{padding-right:5.5vw;padding-bottom:64px;font-size:17px}}
+@media (prefers-reduced-motion:reduce){#say.in h1,#say.in p{animation:none}}
+</style>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"},
+"integrity":{"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js":"sha384-IDC7sAMAIMB/TZ6dgKKPPAKZ2bXXXP8+FBMBC8cU319eBhKITx+PaalhfDkDNH28"}}
+</script>
+</head>
+<body>
+<div id="ctl"></div>
+<div id="say" aria-live="polite"></div>
+<div id="wipe"></div>
+<div id="notes"></div>
+<div id="nav"><button id="nb" title="Speaker notes (N)">Notes</button><button id="fs" title="Full screen (F)">Full screen</button><button id="prev" aria-label="Back">&#8592;</button><span id="num"></span><button id="next" aria-label="Next">&#8594;</button></div>
+<div id="err">This film needs the internet and a browser with WebGL 2.<br>Try a current Chrome, Edge, Safari or Firefox.</div>
+<script>window.addEventListener('error',()=>{if(!window.film)document.getElementById('err').style.display='grid'},true);window.addEventListener('unhandledrejection',()=>{if(!window.film)document.getElementById('err').style.display='grid'})</script>
+<script type="module">
+import * as T from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+
+/* ---------- stage ---------- */
+const $=id=>document.getElementById(id), V=(x,y,z)=>new T.Vector3(x,y,z), C=c=>new T.Color(c);
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)), mix=(a,b,t)=>a+(b-a)*t;
+const ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2, pop=t=>{t=clamp(t);return 1+2.7*Math.pow(t-1,3)+1.7*Math.pow(t-1,2)};
+const R=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:/[?&]at=/.test(location.search),powerPreference:'high-performance'});
+document.body.prepend(R.domElement);
+R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap; R.toneMapping=T.NeutralToneMapping;
+const world=new T.Scene(), cam=new T.PerspectiveCamera(35,1,.1,900);
+world.environment=new T.PMREMGenerator(R).fromScene(new RoomEnvironment(),.04).texture; world.environmentIntensity=.55;
+const sun=new T.DirectionalLight('#fff2de',2.6); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048); sun.shadow.normalBias=.03; world.add(sun,sun.target);
+const skyU={top:{value:C('#fff')},low:{value:C('#fff')}};
+const sky=new T.Mesh(new T.SphereGeometry(1,32,24),new T.ShaderMaterial({side:T.BackSide,depthWrite:false,depthTest:false,uniforms:skyU,
+ vertexShader:'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+ fragmentShader:'uniform vec3 top,low;varying float h;void main(){float n=fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);gl_FragColor=vec4(mix(low,top,smoothstep(-.18,.5,h))+(n-.5)/200.,1.);\n#include <colorspace_fragment>\n}'}));
+sky.renderOrder=-10; sky.frustumCulled=false; world.add(sky);
+
+/* ---------- small builders ---------- */
+const mat=(c,o={})=>new T.MeshPhysicalMaterial({color:c,roughness:.42,clearcoat:.5,clearcoatRoughness:.25,...o});
+const mesh=(g,m,p)=>{const a=new T.Mesh(g,m);a.castShadow=a.receiveShadow=true;if(p)a.position.copy(p);return a};
+const ball=(r,m,p)=>mesh(new T.SphereGeometry(r,48,32),m,p);
+const FONT='"Bricolage Grotesque","Avenir Next","Segoe UI",sans-serif';
+function paint(cv,text,{color='#111',px=150,weight=700,font=FONT}={}){
+  const g=cv.getContext('2d'),f=`${weight} ${px}px ${font}`; g.font=f; const lines=String(text).split('\n');
+  cv.width=Math.ceil(Math.max(...lines.map(l=>g.measureText(l).width)))+40; cv.height=lines.length*px*1.12+40;
+  g.font=f; g.fillStyle=color; g.textAlign='center'; g.textBaseline='middle';
+  lines.forEach((l,i)=>g.fillText(l,cv.width/2,20+px*1.12*(i+.5)));
+}
+function label(text,h=.5,o={}){ // h = height of one line, in world units
+  const cv=document.createElement('canvas'),px=o.px||150,m=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({transparent:true,toneMapped:false,depthWrite:false}));
+  m.set=t=>{if(m.t===t)return;m.t=t;paint(cv,t,o);m.material.map?.dispose();const x=new T.CanvasTexture(cv);x.colorSpace=T.SRGBColorSpace;x.anisotropy=8;m.material.map=x;m.material.needsUpdate=true;m.scale.set(cv.width/px*h,cv.height/px*h,1)};
+  m.set(text); m.renderOrder=5; if(o.top)m.material.depthTest=false; return m;
+}
+const floorOf=(c,y,s=400)=>{const f=new T.Mesh(new T.PlaneGeometry(s,s),new T.ShadowMaterial({color:c,opacity:.32}));f.rotation.x=-Math.PI/2;f.position.y=y;f.receiveShadow=true;return f};
+const tube=(a,b,r,m)=>{const d=b.clone().sub(a),x=mesh(new T.CylinderGeometry(1,1,1,20),m);x.position.copy(a).addScaledVector(d,.5);x.quaternion.setFromUnitVectors(V(0,1,0),d.clone().normalize());x.scale.set(r,d.length(),r);return x};
+const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d'),r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,255,255,1)');r.addColorStop(.3,'rgba(255,255,255,.35)');r.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=r;g.fillRect(0,0,128,128);return new T.CanvasTexture(c)})();
+const glow=(c,s)=>{const a=new T.Sprite(new T.SpriteMaterial({map:glowTex,color:c,blending:T.AdditiveBlending,transparent:true,depthWrite:false}));a.scale.setScalar(s);return a};
+let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647};
+const face=m=>m.quaternion.copy(cam.quaternion);
+const AMBER='#ffb000', BLUE='#2f6bff';
+
+/* ---------- the tiny language model: the same text and the same counting as in Lecture 12 ---------- */
+const TEXT='i drink coffee in the morning . i drink tea in the evening . i eat cake with coffee . i drink coffee with milk .';
+const TOK=TEXT.split(' '), FOLLOWS={};
+for(let i=0;i<TOK.length-1;i++){const f=FOLLOWS[TOK[i]]??={};f[TOK[i+1]]=(f[TOK[i+1]]||0)+1}
+const KNOWN=TEXT.split(' .').map(s=>s.trim()).filter(Boolean);
+const NUMBERS=Object.values(FOLLOWS).reduce((s,f)=>s+Object.keys(f).length,0);
+const nextWord=w=>{const e=Object.entries(FOLLOWS[w]);let r=Math.random()*e.reduce((s,x)=>s+x[1],0);for(const [k,n] of e){r-=n;if(r<0)return k}return e[0][0]};
+
+/* ---------- scenes ---------- */
+const S={};
+function add(name,o){o.g=new T.Group();o.g.visible=false;world.add(o.g);o.build?.(o.g);S[name]=o}
+
+/* the boring slide */
+function dull(title,lines){
+  const cv=document.createElement('canvas');cv.width=1920;cv.height=1080;const g=cv.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,1920,1080);
+  g.fillStyle='#111';g.font='88px Arial,Helvetica,sans-serif';g.fillText(title,130,190);
+  g.fillStyle='#222';g.font='54px Arial,Helvetica,sans-serif';lines.forEach((l,i)=>g.fillText(l,240,400+i*130));
+  const x=new T.CanvasTexture(cv);x.colorSpace=T.SRGBColorSpace;x.anisotropy=8;
+  return new T.Mesh(new T.PlaneGeometry(16,9),new T.MeshBasicMaterial({map:x,transparent:true,toneMapped:false}));
+}
+const dotAt=i=>V(-8+190/120,4.5-(382+i*130)/120,.02);
+function dullScene(title,lines){return{top:'#fff',low:'#fff',ink:'#111',center:1,span:12,build(g){
+  this.p=dull(title,lines);g.add(this.p);const bar=new T.Mesh(new T.PlaneGeometry(200,.3),new T.MeshBasicMaterial({color:'#4472c4',toneMapped:false}));bar.position.set(0,-4.35,.01);g.add(bar);
+  this.d=lines.map((_,i)=>{const b=ball(.085,mat('#0a0a0a',{roughness:.25,transparent:true}),dotAt(i));b.castShadow=false;g.add(b);return b});
+  this.gl=glow('#ff9a00',0);this.gl.material.blending=T.NormalBlending;this.gl.position.copy(dotAt(0));this.gl.position.z=.01;g.add(this.gl)},
+  update(t,dt,b){const on=b>0?clamp(t/1.6):0,p=on*(1+.12*Math.sin(t*4));this.p.material.opacity=1-.86*on;
+   this.d.forEach((x,i)=>{if(i)x.material.opacity=1-.86*on});
+   this.d[0].material.color.set('#0a0a0a').lerp(C(AMBER),on);this.d[0].scale.setScalar(1+.7*p);this.gl.scale.setScalar(on?1.1*p:.001)}}}
+add('slide',dullScene('Introduction to AI',['What is AI?','Benefits and challenges','Conclusions']));
+add('end',dullScene('Any questions?',['Thank you for listening']));
+
+/* one neuron */
+const N={x:[1,1,1],w:[2,1,-4],name:['sunny day','friends come','exam tomorrow']};
+add('neuron',{top:'#ffd9a0',low:'#ff9d5c',ink:'#2b0f00',span:7,build(g){
+  g.add(floorOf('#7a2b00',-3));
+  this.body=ball(1.15,mat('#fff3df',{roughness:.12,clearcoat:1}));g.add(this.body);
+  this.core=glow(AMBER,4);this.core.position.z=.2;g.add(this.core);
+  this.val=label('0',1,{color:'#2b0f00'});this.val.position.z=1.3;g.add(this.val);
+  this.in=[0,1,2].map(i=>{const p=V(-4.3,2.1-2.1*i,0),b=ball(.45,mat('#fff',{}),p);const l=label(N.name[i],.42,{color:'#2b0f00'});l.position.set(-4.3,p.y-.78,.3);
+    const a=p.clone().multiplyScalar(.9),e=p.clone().normalize().multiplyScalar(1.1),tb=tube(a,e,.1,mat(AMBER));
+    const beads=[0,1,2,3].map(()=>{const m=ball(.13,mat('#fff',{emissive:'#fff',emissiveIntensity:.5}));g.add(m);return m});g.add(b,l,tb);return{p,b,tb,a,e,beads}});
+  this.out=ball(.62,mat('#999'),V(3.6,0,0));g.add(this.out,tube(V(1.1,0,0),V(3.1,0,0),.12,mat('#fff3df')));
+  this.say=label('GO',.75,{color:'#2b0f00'});this.say.position.set(3.3,1.15,.3);g.add(this.say)},
+  update(t){let s=0;this.in.forEach((q,i)=>{const w=N.w[i],on=N.x[i];s+=w*on;q.b.material.color.set(on?'#fff':'#8d5a3c');
+     q.tb.scale.x=q.tb.scale.z=.03+Math.abs(w)*.055;q.tb.material.color.set(w>=0?AMBER:BLUE);
+     q.beads.forEach((m,k)=>{const u=(t*.45+k/4)%1;m.visible=!!on&&w!==0;m.position.lerpVectors(q.a,q.e,u);m.position.z+=.1+Math.abs(w)*.055})});
+   this.val.set(String(s).replace('-','\u2212'));const go=s>0;this.say.set(go?'GO!':'STAY HOME');
+   this.out.material.color.lerp(C(go?AMBER:'#6b4636'),.12);this.core.material.opacity=go?.85:.12;this.body.scale.setScalar(1+(go?.03*Math.sin(t*5):0))}});
+
+/* layers */
+add('layers',{top:'#03181d',low:'#0d5b5c',ink:'#eafff6',span:14,dark:1,build(g){
+  const L=this.L=14,K=this.K=9;this.n=L*K*K;this.m=new T.InstancedMesh(new T.SphereGeometry(.24,20,14),new T.MeshStandardMaterial({roughness:.35,emissive:'#fff',emissiveIntensity:0}),this.n);
+  this.m.material=new T.MeshStandardMaterial({roughness:.3,metalness:.05});this.m.frustumCulled=false;this.pos=[];
+  for(let l=0;l<L;l++)for(let i=0;i<K;i++)for(let j=0;j<K;j++)this.pos.push({p:V((i-4)*.95,(j-4)*.95,-l*2.6),l,r:Math.hypot(i-4,j-4),h:rnd()});
+  const v=[];this.pos.forEach((a,i)=>{if(a.l<L-1)for(let k=0;k<5;k++){const b=this.pos[(a.l+1)*K*K+Math.floor(rnd()*K*K)];v.push(a.p.x,a.p.y,a.p.z,b.p.x,b.p.y,b.p.z)}});
+  const lg=new T.BufferGeometry();lg.setAttribute('position',new T.Float32BufferAttribute(v,3));this.per=v.length/3/(L-1);
+  this.lines=new T.LineSegments(lg,new T.LineBasicMaterial({color:'#7fe8d2',transparent:true,opacity:.16,toneMapped:false}));g.add(this.m,this.lines);this.grow=0;this.o=new T.Object3D();this.c=C()},
+  enter(b){if(b===0){this.a=0;this.grow=0}},
+  update(t,dt,b){this.a=Math.min(3,(this.a||0)+(b>=0?dt*1.1:0));this.grow=b>=1?Math.min(this.L,Math.max(1,this.grow)+dt*4.2):1;const {o,c}=this;
+   this.pos.forEach((q,i)=>{const s=q.l===0?pop(clamp(this.a*2-.35*q.r-(q.r?.35:-.5),0,1)):pop(clamp(this.grow-q.l,0,1));o.position.copy(q.p);
+     const wave=Math.pow(Math.max(0,Math.cos(t*1.7-q.l*.55)),6),act=wave*(((Math.sin(q.h*99+Math.floor((t*1.7-q.l*.55)/6.283+.5)*2.3)+1)/2)>.45?1:.12);
+     o.scale.setScalar(Math.max(.0001,s*(1+.5*act)));o.updateMatrix();this.m.setMatrixAt(i,o.matrix);c.set('#2fa89c').lerp(C0,act).multiplyScalar(1+1.6*act);this.m.setColorAt(i,c)});
+   this.m.instanceMatrix.needsUpdate=this.m.instanceColor.needsUpdate=true;this.lines.geometry.setDrawRange(0,Math.floor(Math.max(0,this.grow-1))*this.per)}});
+const C0=C('#ffc23d');
+
+/* learning: a real small model, trained live. 12 knobs = 12 weights */
+add('learn',{top:'#f4efe2',low:'#b9dcc4',ink:'#0f2e20',span:9,build(g){
+  g.add(floorOf('#15402c',-3.35));this.cx=[...Array(12)].map((_,i)=>-3.3+i*.6);this.f=x=>this.cx.map(c=>Math.exp(-((x-c)**2)/(2*.42**2)));
+  this.pts=[-3.2,-2.4,-1.6,-.8,0,.8,1.6,2.4,3.2].map(x=>[x,1.1*Math.sin(x*1.25)+.25*Math.cos(x*2.6)]);
+  this.balls=this.pts.map(([x,y])=>{const b=ball(.16,mat('#0f2e20'),V(x,y+1.1,0));g.add(b);return b});
+  this.err=this.pts.map(()=>{const e=mesh(new T.CylinderGeometry(.035,.035,1,8),new T.MeshBasicMaterial({color:'#e4402b',toneMapped:false}));e.castShadow=false;g.add(e);return e});
+  this.line=mesh(new T.BufferGeometry(),mat('#ff7a1a',{roughness:.3}));g.add(this.line);
+  const desk=mesh(new RoundedBoxGeometry(8.2,.35,3,4,.12),mat('#fffaf0'),V(0,-3.1,1.2));g.add(desk);
+  this.kn=this.cx.map((_,i)=>{const k=new T.Group(),m=mat('#1c5a3e',{roughness:.3});k.add(mesh(new T.CylinderGeometry(.36,.42,.4,36),m));const p=mesh(new T.BoxGeometry(.08,.06,.34),new T.MeshBasicMaterial({color:'#ffd35a',toneMapped:false}),V(0,.22,-.16));k.add(p);
+    k.position.set(-3.3+(i%6)*1.32,-2.72,.55+Math.floor(i/6)*1.25);g.add(k);return k});this.reset()},
+  reset(){this.w=this.cx.map(()=>(Math.random()*2-1)*2.1);this.steps=0;this.acc=0},
+  enter(b){if(b===0)this.reset()},
+  mse(){return this.pts.reduce((s,[x,y])=>{const e=this.f(x).reduce((a,v,i)=>a+v*this.w[i],0)-y;return s+e*e},0)/this.pts.length},
+  update(t,dt,b){if(b>=1){this.acc+=dt*(this.steps<60?14:70);while(this.acc>1&&this.steps<3000){this.acc--;this.steps++;const gr=this.cx.map(()=>0);
+      this.pts.forEach(([x,y])=>{const f=this.f(x),e=f.reduce((a,v,i)=>a+v*this.w[i],0)-y;f.forEach((v,i)=>gr[i]+=2*e*v/this.pts.length)});this.w=this.w.map((w,i)=>w-.12*gr[i])}}
+    const at=x=>this.f(x).reduce((a,v,i)=>a+v*this.w[i],0),P=[...Array(50)].map((_,i)=>{const x=-3.5+i/49*7;return V(x,clamp(at(x),-2.4,2.6)+1.1,0)});
+    this.line.geometry.dispose();this.line.geometry=new T.TubeGeometry(new T.CatmullRomCurve3(P),110,.07,10);
+    this.err.forEach((e,i)=>{const [x,y]=this.pts[i],d=clamp(at(x),-2.4,2.6)-y;e.position.set(x,y+d/2+1.1,0);e.scale.y=Math.max(.001,Math.abs(d))});
+    this.kn.forEach((k,i)=>k.rotation.y=-this.w[i]*1.25);const m=$('mse');if(m){m.textContent=this.mse().toFixed(3);$('stp').textContent=this.steps}}});
+
+/* tokens */
+add('tokens',{top:'#ff6b4a',low:'#e23c26',ink:'#fff3e2',span:9,build(g){
+  g.add(floorOf('#5e0c00',-1.6));const tk=['Python',' is',' un','believ','ably',' fun','!'],id=[4712,318,555,6667,1346,1257,0],w=tk.map(s=>.52+s.length*.33);let x=-w.reduce((a,b)=>a+b)/2;
+  this.b=tk.map((s,i)=>{const h=new T.Group(),m=mesh(new RoundedBoxGeometry(w[i],1.5,.7,4,.07),mat('#fff3e2',{roughness:.55,clearcoat:.2}));h.add(m);
+    const a=label(s.trim(),.72,{color:'#3a0b02'});a.position.z=.36;const n=label(String(id[i]),.6,{color:'#e23c26'});n.position.z=-.36;n.rotation.x=Math.PI;h.add(a,n);h.position.x=x+w[i]/2;h.x0=h.position.x;x+=w[i];g.add(h);return h})},
+  update(t,dt,b){const c=(this.b.length-1)/2;this.b.forEach((h,i)=>{const k=b>=1?1:0,f=b>=2?1:0,s=1-Math.exp(-dt*5);if(t>i*.12){h.position.x+=(h.x0*(1)+(i-c)*.32*k-h.position.x)*s;h.rotation.z+=((k*(i%2?.05:-.045))*(1-f)-h.rotation.z)*s;h.rotation.x+=(f*Math.PI-h.rotation.x)*s*.7}
+     h.position.y=k*.09*Math.sin(t*1.6+i)})}});
+
+/* probability: marbles on two roads */
+function ribbon(curve,w,m){const n=60,p=[],ix=[];for(let i=0;i<=n;i++){const a=curve.getPointAt(i/n),d=curve.getTangentAt(i/n),s=V(d.z,0,-d.x).normalize().multiplyScalar(w/2);p.push(a.x-s.x,a.y,a.z-s.z,a.x+s.x,a.y,a.z+s.z);if(i<n){const k=i*2;ix.push(k,k+1,k+2,k+1,k+3,k+2)}}
+  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setIndex(ix);g.computeVertexNormals();m.side=T.DoubleSide;const r=mesh(g,m);return r}
+add('roads',{top:'#2f9be8',low:'#a9dcfb',ink:'#06264a',span:10,build(g){
+  g.add(floorOf('#17406b',-1.2));const st=V(0,2.6,-6.2);
+  this.r=[['coffee',2/3,-1,'#ffb000'],['tea',1/3,1,'#2f6bff']].map(([n,p,s,c])=>{const cv=new T.CatmullRomCurve3([st,V(s*.35,2,-4.2),V(s*1.9,1,-1.6),V(s*2.7,.1,1),V(s*2.7,-.75,3)]);
+    g.add(ribbon(cv,p*2.9,mat('#fff4d6',{roughness:.7,clearcoat:0})));const l=label(n,.72,{color:'#06264a'});l.position.set(s*4.9,.3,1.6);const k=label('0',.95,{color:c==='#ffb000'?'#a85f00':'#1746c4'});k.position.set(s*4.9,1.35,1.6);
+    const tray=mesh(new RoundedBoxGeometry(3.1,.22,2.3,3,.08),mat('#fff'),V(s*2.7,-1.05,4.1));g.add(l,k,tray);return{cv,p,k,s,n:0,l}});
+  this.t=label('drink',.8,{color:'#06264a'});this.t.position.set(0,3.6,-6.2);g.add(this.t);
+  this.m=new T.InstancedMesh(new T.SphereGeometry(.115,20,14),mat('#fff',{roughness:.15,clearcoat:1}),100);this.m.castShadow=true;this.m.frustumCulled=false;g.add(this.m);this.o=new T.Object3D();
+  for(let i=0;i<100;i++)this.m.setColorAt(i,C('#fff'));this.drop(0)},
+  drop(on=1){this.run=on?0:-1;this.r.forEach(r=>r.n=0);this.b=[...Array(100)].map((_,i)=>{const k=Math.random()<2/3?0:1,q=this.r[k];return{k,slot:q.n++,d:i*.075,j:(Math.random()-.5)}});this.b.forEach((b,i)=>this.m.setColorAt(i,C(b.k?BLUE:AMBER)));this.m.instanceColor.needsUpdate=true},
+  enter(b){this.drop(b>=1)},
+  update(t,dt){if(this.run>=0)this.run+=dt;const n=[0,0];this.b.forEach((b,i)=>{const r=this.r[b.k],u=this.run<0?-1:(this.run-b.d)/2.6;let p,s=1;
+     const end=V(r.s*2.7+((b.slot%10)-4.5)*.27,-.83+Math.floor(b.slot/80)*.2,3.2+Math.floor((b.slot%80)/10)*.25);
+     if(u<0){p=V(0,2.7,-6.2);s=.0001}else if(u<1){p=r.cv.getPointAt(u*u*.55+u*.45);p.x+=b.j*r.p*2.1*Math.min(1,u*4);p.y+=.12}else{const v=ease(clamp((u-1)*3));p=r.cv.getPointAt(1);p.x+=b.j*r.p*2.1;p.y+=.12;p.lerp(end,v);p.y+=.35*Math.sin(v*Math.PI);if(v>.5)n[b.k]++}
+     this.o.position.copy(p);this.o.scale.setScalar(s);this.o.updateMatrix();this.m.setMatrixAt(i,this.o.matrix)});this.m.instanceMatrix.needsUpdate=true;this.r.forEach((r,i)=>{r.k.set(String(n[i]));face(r.k);face(r.l)});face(this.t)}});
+
+/* the tiny model writes */
+add('map',{top:'#1a1036',low:'#5b2a7c',ink:'#fff0fb',span:12,dark:1,build(g){
+  const at={'i':[-4.6,.6],'drink':[-2.7,1.9],'eat':[-2.9,-1.6],'cake':[-.9,-2.5],'coffee':[.3,1.2],'tea':[-.6,3.2],'with':[1.1,-1.1],'milk':[2.9,-2.7],'in':[2.1,2.7],'the':[3.9,3.3],'morning':[5.5,1.7],'evening':[4.6,-.5],'.':[5.3,-3.5]};
+  this.p={};this.nd={};this.e={};for(const w in at){const p=this.p[w]=V(at[w][0],at[w][1],Math.sin(at[w][0]*2)*.7);const n=ball(.3,mat('#ffd7f3',{roughness:.25}),p);const l=label(w==='.'?'. (end)':w,.5,{color:'#fff0fb',top:1});l.position.copy(p).add(V(0,.62,.2));g.add(n,l);this.nd[w]=n}
+  for(const a in FOLLOWS){const tot=Object.values(FOLLOWS[a]).reduce((x,y)=>x+y);for(const b in FOLLOWS[a]){if(a==='.')continue;const A=this.p[a],B=this.p[b],m=A.clone().lerp(B,.5);m.z+=1.1;const c=new T.QuadraticBezierCurve3(A,m,B),pr=FOLLOWS[a][b]/tot;
+    const x=mesh(new T.TubeGeometry(c,30,.022+.075*pr,8),new T.MeshBasicMaterial({color:'#b06ad6',toneMapped:false}));x.castShadow=false;g.add(x);this.e[a+'>'+b]={c,x}}}
+  this.dot=ball(.24,new T.MeshBasicMaterial({color:AMBER,toneMapped:false}));this.gl=glow(AMBER,2.2);g.add(this.dot,this.gl);this.start()},
+  start(){this.w='i';this.s=['i'];this.u=-.8;this.nx=nextWord('i');this.wait=0;Object.values(this.e).forEach(e=>e.x.material.color.set('#b06ad6'));Object.values(this.nd).forEach(n=>n.material.color.set('#ffd7f3'));this.nd.i.material.color.set(AMBER);this.show()},
+  show(){const q=$('txt');if(!q)return;q.textContent=this.s.join(' ');const done=this.s.at(-1)==='.',s=this.s.slice(0,-1).join(' ');$('new').textContent=done?(KNOWN.includes(s)?'This sentence is in the text it read.':'New! This sentence is not in the text.'):'\u00a0'},
+  enter(){this.start()},
+  update(t,dt){if(this.wait>0){this.wait-=dt;if(this.wait<=0)this.start();return}this.u+=dt*.85;const e=this.e[this.w+'>'+this.nx],u=ease(clamp(this.u)),p=e.c.getPoint(u);this.dot.position.copy(p).add(V(0,0,.28));this.gl.position.copy(this.dot.position);
+    if(this.u>=1){e.x.material.color.set(AMBER);this.w=this.nx;this.s.push(this.w);this.nd[this.w].material.color.set(AMBER);this.show();if(this.w==='.'||this.s.length>16)this.wait=3.2;else{this.nx=nextWord(this.w);this.u=-.35}}}});
+
+/* size: one weight = one sugar cube (1 cm). Units here are metres */
+function sugar(side,rep){const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');x.fillStyle='#fffdf7';x.fillRect(0,0,128,128);x.strokeStyle='#dcd2c0';x.lineWidth=3;x.strokeRect(0,0,128,128);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rep,rep);t.anisotropy=8;
+  const m=mesh(new T.BoxGeometry(side,side,side),new T.MeshStandardMaterial({map:t,roughness:.8}));m.position.y=side/2;return m}
+add('size',{top:'#f7b38a',low:'#ffe9c9',ink:'#3b1a0e',span:.3,build(g){
+  g.add(floorOf('#6b2f16',0,900));for(let i=0;i<NUMBERS;i++){const b=mesh(new RoundedBoxGeometry(.01,.01,.01,2,.001),new T.MeshStandardMaterial({color:'#fffdf7',roughness:.8}));const r=Math.floor(i/6);b.position.set((i%6-2.5)*.013,.005,(r-1)*.014);b.rotation.y=(rnd()-.5)*.5;g.add(b)}
+  const man=this.man=new T.Group(),mm=mat('#3b1a0e');man.add(mesh(new T.CapsuleGeometry(.2,.95,8,20),mm,V(0,.7,0)),ball(.16,mm,V(0,1.54,0)));man.position.set(-1.6,0,1.5);g.add(man);
+  const a=sugar(11.4,12);a.position.set(8,5.7,-9);const b=sugar(55.9,56);b.position.set(55,27.95,-62);g.add(a,b);this.big=b;
+  const l1=label('GPT-2 (2019)\n1.5 billion',1.5,{color:'#3b1a0e'});l1.position.set(8,14.6,-3);const l2=label('GPT-3 (2020)\n175 billion',7,{color:'#3b1a0e'});l2.position.set(55,70,-34);g.add(l1,l2);this.l=[l1,l2];
+  this.q=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(1,1,1)),new T.LineBasicMaterial({color:'#3b1a0e',toneMapped:false}));this.q.visible=false;g.add(this.q);this.ql=label('?',30,{color:'#3b1a0e'});this.ql.visible=false;g.add(this.ql)},
+  update(t,dt,b){this.l.forEach(face);this.big.visible=this.l[1].visible=b>=2;const on=b>=3;this.q.visible=this.ql.visible=on;if(on){const s=70+90*(1-Math.exp(-t*.35))+3*Math.sin(t);this.q.scale.setScalar(s);this.q.position.set(215,s/2,-120);this.ql.position.set(215,s/2,-120);face(this.ql)}}});
+
+/* Claude */
+add('claude',{top:'#1d0f0a',low:'#7a3219',ink:'#ffeede',span:9,dark:1,build(g){
+  const n=6000,p=new Float32Array(n*3),c=new Float32Array(n*3),q=C();for(let i=0;i<n;i++){const y=1-2*(i+.5)/n,r=Math.sqrt(1-y*y),a=i*2.39996,k=1.6*Math.cbrt(.25+.75*rnd());p.set([Math.cos(a)*r*k,y*k,Math.sin(a)*r*k],i*3);q.set('#ff8a4c').lerp(C('#ffe3b8'),rnd());c.set([q.r,q.g,q.b],i*3)}
+  const b=new T.BufferGeometry();b.setAttribute('position',new T.BufferAttribute(p,3));b.setAttribute('color',new T.BufferAttribute(c,3));this.pt=new T.Points(b,new T.PointsMaterial({size:.085,vertexColors:true,map:glowTex,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false}));
+  this.gl=glow('#ff7a3a',7);g.add(this.pt,this.gl);this.h=[['Claude app','you chat'],['Claude Code','it works in\nyour files'],['your program','it asks\nfrom Python']].map(([a,s],i)=>{const h=new T.Group(),an=[2.3,.05,-2.2][i];h.p=V(Math.cos(an)*3.9,Math.sin(an)*2.8+.1,.2);
+    const m=mesh(new RoundedBoxGeometry(2.9,1.75,.22,4,.1),mat('#ffeede',{roughness:.5}));const l=label(a,.42,{color:'#5a1f0b'}),k=label(s,.3,{color:'#8a4a30',weight:400});l.position.set(0,.45,.13);k.position.set(0,-.3,.13);h.add(m,l,k);h.l=l;h.k=k;h.position.copy(h.p);
+    h.w=tube(h.p.clone().normalize().multiplyScalar(1.6),h.p.clone().multiplyScalar(.9).add(V(0,0,-.2)),.03,new T.MeshBasicMaterial({color:'#ff9a5e',toneMapped:false}));g.add(h,h.w);return h})},
+  update(t,dt,b){this.pt.rotation.y=t*.16;this.gl.material.color.lerp(C(b===2?'#19b38a':'#ff7a3a'),.08);this.pt.material.color.lerp(C(b===2?'#7dffd6':'#ffffff'),.08);this.pt.rotation.x=.25;const s=1+.025*Math.sin(t*1.8);this.pt.scale.setScalar(s);this.gl.material.opacity=.75+.08*Math.sin(t*1.8);
+    this.h.forEach((h,i)=>{const G=[['ChatGPT','you chat'],['Copilot','inside Word\nand Excel'],['your program','it asks\nfrom Python']],K=[['Claude app','you chat'],['Claude Code','it works in\nyour files'],['your program','it asks\nfrom Python']],z=(b===2?G:K)[i];h.l.set(z[0]);h.k.set(z[1]);const on=b===1||b===2,k=on?(b===1?pop(clamp(t*1.5-i*.35)):1):0;h.visible=h.w.visible=k>.01;h.scale.setScalar(Math.max(.001,k));h.position.y=h.p.y+.05*Math.sin(t+i*2)})}});
+
+/* ---------- the script. s = scene, b = beat inside it, c = camera [position, look at] ---------- */
+const neuronCtl=()=>N.name.map((n,i)=>`<label><input type="checkbox" data-x="${i}" ${N.x[i]?'checked':''} aria-label="${n}"><span>${n}</span><input type="range" min="-5" max="5" step="1" data-w="${i}" value="${N.w[i]}" aria-label="weight of ${n}"><b id="w${i}"></b></label>`).join('')+'<div class="sum" id="sum"></div>';
+const F=[
+ {s:'slide',b:0,c:[[0,0,14.27],[0,0,0]],n:'(Say it flat.) Hello everyone. Today: an introduction to AI. We start with "What is AI?"... (Stop. Look at the first bullet point. Press next.)'},
+ {s:'slide',b:1,c:[[-4.6,1,6],[-5.2,1.1,0]],h:'Look at this dot.',n:'Nobody ever looks at the bullet point. Let us look at this one. (Next: we go inside.)'},
+ {s:'neuron',b:0,c:[[.4,.2,19],[.4,-.9,0]],h:'It is a neuron.',p:'Numbers go in. One number comes out.',n:'A neuron in a computer is a very small calculation. Here it decides one thing: do I go to the beach? Three inputs: sunny day, friends come, exam tomorrow. 1 means yes.'},
+ {s:'neuron',b:1,c:[[.4,.2,19],[.4,-.9,0]],h:'The weights decide.',p:'Move a weight. When does it say GO?',ctl:neuronCtl,n:'Each input is multiplied by its weight, and we add them up. Above 0: go. The exam has a big negative weight, so it wins. Ask a student for their own weights. It is multiplication and addition, from Lecture 2.'},
+ {s:'layers',b:0,c:[[0,0,17],[0,0,0]],h:'Many neurons, side by side: a layer.',p:'All of them get the same numbers. Each one has its own weights.',n:'One neuron answers one small question. A layer asks many small questions at the same time.'},
+ {s:'layers',b:1,c:[[27,12,19],[-1.5,-2.2,-15]],h:'Layer after layer: a network.',p:'The answers of one layer are the inputs of the next.',n:'This is all that "deep" means in deep learning: many layers. The light is numbers moving from the first layer to the last.'},
+ {s:'layers',b:2,c:[[.48,.48,-20],[.48,.48,-40]],dur:9,h:'Deep learning = many layers.',n:'(Let the camera fly. Say nothing.) Here there are 14 layers with 81 neurons each. A large language model has far more of both.'},
+ {s:'learn',b:0,c:[[0,2.2,16.5],[0,-.5,0]],h:'At first, the weights are random.',p:'12 knobs, 12 weights. The orange line is the guess. Red is the mistake.',ctl:()=>'<div class="big">error <span id="mse"></span></div><div>steps: <span id="stp"></span></div>',n:'Nobody writes the weights by hand. We start with random numbers, so the answers are wrong. The dark balls are the right answers.'},
+ {s:'learn',b:1,c:[[0,2.2,16],[0,-.5,0]],h:'Learning = turning the knobs.',p:'A little at a time, so that the error gets smaller.',ctl:()=>'<div class="big">error <span id="mse"></span></div><div>steps: <span id="stp"></span></div><button id="again">Random again</button>',n:'This is not a video: a small model is being trained right now in the browser. After every step, all 12 knobs turn a little in the direction that makes the error smaller. This is what model.fit does. A large model does the same with billions of knobs.'},
+ {s:'tokens',b:0,c:[[0,1,17],[0,-.3,0]],low:1,h:'But how can numbers read?',n:'Neurons only work with numbers. A sentence is not a number. So first, we break it.'},
+ {s:'tokens',b:1,c:[[0,1,18],[0,-.3,0]],low:1,h:'Break the text into tokens.',p:'A short word is one token. A long word is a few.',n:'A token is a piece of text: a word, or part of a word. This split is an example. Every model has its own way to cut.'},
+ {s:'tokens',b:2,c:[[0,1,18],[0,-.3,0]],low:1,h:'Every token gets a number.',p:'Its place in the list of all tokens.',n:'Like a dictionary from Lecture 8: token to number. The numbers here are an example. From here on, the model sees only numbers.'},
+ {s:'roads',b:0,c:[[0,8.2,17],[0,.1,-.3]],h:'After \u201cdrink\u201d, what comes next?',p:'A wider road = a higher probability.',n:'We read a short text with four sentences. After the word drink, coffee came 2 times and tea came 1 time. So coffee has a probability of 2 out of 3.'},
+ {s:'roads',b:1,c:[[0,8.2,17],[0,.1,-.3]],h:'It rolls the dice.',p:'100 marbles. About 67 choose coffee, but never exactly the same.',ctl:()=>'<button id="again">Drop 100 again</button>',n:'The model gives probabilities, and then one token is picked at random, by these probabilities. That is why the same question can get two different answers. Drop them again: the numbers change a little.'},
+ {s:'map',b:0,c:[[.3,.2,20],[.3,-.2,0]],h:'Pick a word. Then the next.',ctl:()=>'<div class="big" id="txt"></div><div id="new"></div>',n:'This is a complete language model. A very small one: it knows 13 tokens. The class builds it in Python, with a dictionary. Watch it write. Sometimes it writes a sentence that is not in the text it read.'},
+ {s:'size',b:0,c:[[-.05,.12,.22],[-.01,0,0]],span:.12,h:`Our model: ${NUMBERS} numbers.`,p:'Let one number be one sugar cube.',n:`The tiny model remembers ${NUMBERS} counts. If each number is a sugar cube of one centimetre, it all fits in your hand.`},
+ {s:'size',b:1,c:[[-13,2.6,32],[3,6.6,-5]],span:22,h:'GPT-2: a building.',p:'1.5 billion sugar cubes. Can you see the person?',n:'GPT-2 from 2019 has 1.5 billion weights. The same sugar cubes make a cube of 11 metres on each side. The person is 1.7 metres tall.'},
+ {s:'size',b:2,c:[[-60,12,150],[38,33,-50]],span:110,h:'GPT-3: 175 billion.',p:'56 metres. As tall as the Tower of Pisa.',n:'One year later, GPT-3: 175 billion weights. More than 100 times bigger. The small cube on the ground is GPT-2.'},
+ {s:'size',b:3,c:[[20,40,390],[130,62,-80]],span:200,h:'And today?',p:'For the largest models, the companies do not publish the size.',n:'Be careful with numbers you see online about the newest models. Most of them are guesses.'},
+ {s:'claude',b:0,c:[[0,0,12.5],[0,0,0]],h:'Hello. I am Claude.',p:'I am a large language model. I made this film.',n:'Claude is made by a company called Anthropic. Claude wrote the code of this film, after a short request. The request is on the slide of Lecture 12.'},
+ {s:'claude',b:1,c:[[0,0,17.5],[0,0,0]],h:'The model is the engine. A product is the car.',n:'Claude is the model. The Claude app and Claude Code are products: programs built around the model. They add buttons, files, memory, tools.'},
+ {s:'claude',b:2,c:[[0,0,17.5],[0,0,0]],h:'GPT is a model. ChatGPT is a product.',p:'One model can work inside many products.',n:'The same with OpenAI: GPT is the name of the models, ChatGPT is the product. Microsoft Copilot is another product that uses GPT models. Ask: which one do you open in the browser?'},
+ {s:'claude',b:3,c:[[0,0,8.5],[0,0,0]],h:'I pick the next token. I can be wrong, and sound sure.',p:'So run my code. Check my facts.',n:'It is very good at what is likely. Likely is not always true. You learned Python in this course, so you can check.'},
+ {s:'end',b:0,c:[[0,0,14.27],[0,0,0]],n:'(Back to the boring slide.) Any questions? (Wait. Then press next.)'},
+ {s:'end',b:1,c:[[-4.2,1,6.5],[-4.9,1.1,0]],h:'It was never just a dot.',n:'The end. The link is on the course site, so you can play with the weights at home.'},
+];
+
+/* ---------- player ---------- */
+let k=0,cur=null,t0=0,now=0,from={p:V(0,0,15),l:V(0,0,0)},look=V(0,0,0),pos=V(0,0,15),tw=1,dur=1.6,busy=false;const mouse={x:0,y:0};
+function fit(c){const p=V(...c[0]),l=V(...c[1]),a=innerWidth/innerHeight,s=S[F[k].s];let z=s.center?Math.max(1,(16/9)/a)*(F[k].b?1:1):a<1?1.75:Math.max(1,1.65/a);p.sub(l).multiplyScalar(z).add(l);return{p,l}}
+function show(jump){
+  const f=F[k],s=S[f.s],same=cur===s;cur=s;for(const n in S)S[n].g.visible=S[n]===s;t0=now;
+  document.documentElement.style.setProperty('--ink',s.ink);skyU.top.value.set(s.top);skyU.low.value.set(s.low);
+  $('say').innerHTML=(f.h?`<h1>${f.h}</h1>`:'')+(f.p?`<p>${f.p}</p>`:'');$('say').classList.remove('in');void $('say').offsetWidth;$('say').classList.add('in');
+  $('ctl').innerHTML=f.ctl?f.ctl():'';$('notes').textContent=f.n;$('num').textContent=`${k+1} / ${F.length}`;
+  const e=fit(f.c);dur=f.dur||1.8;if(same&&!jump&&!calm){from={p:pos.clone(),l:look.clone()};tw=0}else{from={p:e.p.clone().sub(e.l).multiplyScalar(1.12).add(e.l),l:e.l.clone()};tw=calm?1:0}
+  s.enter?.(f.b);sums();history.replaceState(null,'',location.search+'#'+(k+1));
+}
+function go(d){const n=clamp(k+d,0,F.length-1);if(n===k||busy)return;const diff=F[n].s!==F[k].s;k=n;if(!diff||calm)return show();
+  busy=true;const w=$('wipe'),r=Math.hypot(innerWidth,innerHeight)/9;w.style.background=S[F[n].s].low;
+  w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:520,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'}).onfinish=()=>{show(true);busy=false;w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:500,fill:'forwards'}).onfinish=()=>w.getAnimations().forEach(a=>a.cancel())}}
+function sums(){if(!$('sum'))return;let s=0;const p=N.x.map((x,i)=>{s+=x*N.w[i];$('w'+i).textContent=N.w[i];return `${x}\u00d7${N.w[i]<0?`(${N.w[i]})`:N.w[i]}`});$('sum').textContent=p.join(' + ')+' = '+s}
+$('ctl').addEventListener('input',e=>{const d=e.target.dataset;if(d.w!==undefined)N.w[d.w]=+e.target.value;if(d.x!==undefined)N.x[d.x]=e.target.checked?1:0;sums()});
+$('ctl').addEventListener('click',e=>{if(e.target.id==='again'){if(cur===S.roads)S.roads.drop(1);if(cur===S.learn)S.learn.reset()}});
+const notes=()=>{document.body.classList.toggle('notes',$('notes').classList.toggle('on'))},full=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.();
+$('next').onclick=()=>go(1);$('prev').onclick=()=>go(-1);$('nb').onclick=notes;$('fs').onclick=full;R.domElement.addEventListener('click',()=>go(1));
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.target.type==='range'&&e.key.startsWith('Arrow'))return;const q=e.key;
+  if(q==='ArrowRight'||q==='PageDown'||(q===' '&&e.target===document.body)){e.preventDefault();go(1)}else if(q==='ArrowLeft'||q==='PageUp'){e.preventDefault();go(-1)}else if(q==='n'||q==='N')notes();else if(q==='f'||q==='F')full();else if(q==='Home')go(-99)});
+addEventListener('pointermove',e=>{mouse.x=e.clientX/innerWidth-.5;mouse.y=e.clientY/innerHeight-.5});
+addEventListener('pointerup',e=>{if(e.target.type==='range')e.target.blur()});
+function size(){R.setPixelRatio(Math.min(devicePixelRatio,2));R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();tw=1}
+addEventListener('resize',size);
+function frame(ms,sim){const n=ms/1000,dt=Math.min(.05,Math.max(0,n-now));now=n;const f=F[k],s=cur,e=fit(f.c);tw=Math.min(1,tw+dt/dur);const u=ease(tw);
+  pos.lerpVectors(from.p,e.p,u);look.lerpVectors(from.l,e.l,u);cam.position.copy(pos);const D=pos.distanceTo(look);
+  if(!s.center&&!calm){cam.position.x+=mouse.x*D*.05;cam.position.y-=mouse.y*D*.04}cam.lookAt(look);cam.near=D*.01;cam.far=Math.max(60,D*12);
+  const w=innerWidth,h=innerHeight,sh=(s.center&&!f.b)?[0,0]:w>h?(f.low?[0,.13]:[-.17,0]):[0,.16];cam.setViewOffset(w,h,sh[0]*w,sh[1]*h,w,h);
+  sky.position.copy(cam.position);sky.scale.setScalar(cam.far*.5);const sp=f.span||s.span;sun.position.copy(look).add(V(-.55,1.1,.8).multiplyScalar(sp*2));sun.target.position.copy(look);const q=sun.shadow.camera;q.left=q.bottom=-sp;q.right=q.top=sp;q.near=sp*.05;q.far=sp*6;q.updateProjectionMatrix();sun.shadow.normalBias=sp*.003;
+  s.update?.(now-t0,dt,f.b);if(sim)return;R.render(world,cam);requestAnimationFrame(frame)}
+await Promise.race([document.fonts.load('700 100px "Bricolage Grotesque"'),new Promise(r=>setTimeout(r,2500))]).catch(()=>{});
+for(const n in S)S[n].g.traverse(o=>{if(o.set&&o.t!==undefined&&o.material?.map){const t=o.t;o.t=null;o.set(t)}});
+k=clamp((parseInt(location.hash.slice(1))||1)-1,0,F.length-1);size();show(true);window.film={F,S,go,NUMBERS};const at=+new URLSearchParams(location.search).get('at');if(at){document.head.insertAdjacentHTML('beforeend','<style>#say *{animation:none!important}</style>');for(let q=0;q<at;q+=1/30)frame(q*1000,1);let c=0;(function l(){R.render(world,cam);if(++c<400)requestAnimationFrame(l)})()}else requestAnimationFrame(frame);
+</script>
+</body>
+</html>
