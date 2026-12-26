@@ -14,6 +14,7 @@ The lecture and recitation slides (PDF) are on the website too, next to the note
 | `practice/` | One practice notebook per recitation, with solutions. Practice only, nothing to submit |
 | `showcase/` | One showcase project and one extra per course part |
 | `extras/` | Going further: optional notebooks beyond the course, with real-world stories |
+| `algo/` | From exam to job interview: optional practice in 5 levels, each notebook with its answers |
 | `docs/` | The course website (GitHub Pages), with the lecture and recitation slides in `docs/slides/` |
 
 Everything here is for practice. Homework is handed out and submitted on Moodle.
