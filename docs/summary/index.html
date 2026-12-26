@@ -441,10 +441,11 @@ function show(jump){
   const w=fit(f);dur=f.dur||1.8;orb.x=orb.y=0;if(same&&!jump&&!calm){from={p:pos.clone(),l:look.clone()};tw=0}else{from={p:w.p.clone().sub(w.l).multiplyScalar(1.12).add(w.l),l:w.l.clone()};tw=calm?1:0}
   s.enter?.(s.b,same&&!jump);mathShow();history.replaceState(null,'',location.search+'#'+(k+1));
 }
-function go(d){to(k+d)}
-function to(n){n=clamp(n,0,F.length-1);if(n===k||busy)return;const diff=F[n].s!==F[k].s;k=n;if(!diff||calm)return show();
-  busy=true;const w=$('wipe'),r=Math.hypot(innerWidth,innerHeight)/9;w.style.background=S[F[n].s].low;
-  w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:460,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'}).onfinish=()=>{show(true);busy=false;w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:450,fill:'forwards'}).onfinish=()=>w.getAnimations().forEach(a=>a.cancel())}}
+let want=null; // a key pressed during a change of scene is kept, not lost
+function go(d){to((busy&&want!==null?want:k)+d)}
+function to(n){n=clamp(n,0,F.length-1);if(busy){want=n;return}if(n===k)return;const diff=F[n].s!==F[k].s;k=n;if(!diff||calm)return show();
+  busy=true;want=null;const w=$('wipe'),r=Math.hypot(innerWidth,innerHeight)/9;w.style.background=S[F[n].s].low;
+  w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:460,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'}).onfinish=land;setTimeout(land,1200);let done=false;function land(){if(done)return;done=true;busy=false;if(want!==null)k=want;want=null;try{show(true)}catch(x){console.error(x)}w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:450,fill:'forwards'}).onfinish=()=>w.getAnimations().forEach(a=>a.cancel())}}
 $('chap').innerHTML=CH.map((c,i)=>`<button data-go="${c.i}" title="${c.name}" aria-label="${c.name}"><i></i></button>`).join('');
 $('map').innerHTML=`<button class="btn x" id="mx" style="margin:0">Close</button><h2>${TITLE}</h2><ol>`+CH.map(c=>`<li><button data-go="${c.i}">${c.name}</button><small>${c.steps.map(i=>F[i].h).filter(Boolean).slice(0,3).join(' ')}</small></li>`).join('')+'</ol>';
 const mapp=()=>$('map').open?$('map').close():$('map').showModal();
