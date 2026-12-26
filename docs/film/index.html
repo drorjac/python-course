@@ -286,8 +286,12 @@ function show(jump){
 }
 let want=null; // a key pressed during a change of scene is kept, not lost
 function go(d){const n=clamp((busy&&want!==null?want:k)+d,0,F.length-1);if(busy){want=n;return}if(n===k)return;const diff=F[n].s!==F[k].s;k=n;if(!diff||calm)return show();
-  busy=true;const w=$('wipe'),r=Math.hypot(innerWidth,innerHeight)/9;w.style.background=S[F[n].s].low;
-  w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:520,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'}).onfinish=()=>{if(want!==null)k=want;want=null;busy=false;show(true);w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:500,fill:'forwards'}).onfinish=()=>w.getAnimations().forEach(a=>a.cancel())}}
+  busy=true;want=null;const w=$('wipe'),r=Math.hypot(innerWidth,innerHeight)/9;w.style.background=S[F[n].s].low;
+  // each change of scene ends only its own two animations: ending all of them once stopped the next change for ever
+  const grow=w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:520,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'});let done=false;
+  const land=()=>{if(done)return;done=true;if(want!==null)k=want;want=null;busy=false;try{show(true)}catch(x){console.error(x)}
+    const fade=w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:500,fill:'forwards'});fade.onfinish=()=>{grow.cancel();fade.cancel()}};
+  grow.onfinish=land;setTimeout(land,1500)}
 function sums(){if(!$('sum'))return;let s=0;const p=N.x.map((x,i)=>{s+=x*N.w[i];$('w'+i).textContent=N.w[i];return `${x}\u00d7${N.w[i]<0?`(${N.w[i]})`:N.w[i]}`});$('sum').textContent=p.join(' + ')+' = '+s}
 $('ctl').addEventListener('input',e=>{const d=e.target.dataset;if(d.w!==undefined)N.w[d.w]=+e.target.value;if(d.x!==undefined)N.x[d.x]=e.target.checked?1:0;sums()});
 $('ctl').addEventListener('click',e=>{if(e.target.id==='again'){if(cur===S.roads)S.roads.drop(1);if(cur===S.learn)S.learn.reset()}});

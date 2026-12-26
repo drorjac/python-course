@@ -445,7 +445,11 @@ let want=null; // a key pressed during a change of scene is kept, not lost
 function go(d){to((busy&&want!==null?want:k)+d)}
 function to(n){n=clamp(n,0,F.length-1);if(busy){want=n;return}if(n===k)return;const diff=F[n].s!==F[k].s;k=n;if(!diff||calm)return show();
   busy=true;want=null;const w=$('wipe'),r=Math.hypot(innerWidth,innerHeight)/9;w.style.background=S[F[n].s].low;
-  w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:460,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'}).onfinish=land;setTimeout(land,1200);let done=false;function land(){if(done)return;done=true;busy=false;if(want!==null)k=want;want=null;try{show(true)}catch(x){console.error(x)}w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:450,fill:'forwards'}).onfinish=()=>w.getAnimations().forEach(a=>a.cancel())}}
+  // each change of scene ends only its own two animations: ending all of them once stopped the next change for ever
+  const grow=w.animate([{transform:'scale(0)'},{transform:`scale(${r*2.1})`}],{duration:460,easing:'cubic-bezier(.6,0,.9,.4)',fill:'forwards'});let done=false;
+  const land=()=>{if(done)return;done=true;if(want!==null)k=want;want=null;busy=false;try{show(true)}catch(x){console.error(x)}
+    const fade=w.animate([{transform:`scale(${r*2.1})`,opacity:1},{transform:`scale(${r*2.1})`,opacity:0}],{duration:450,fill:'forwards'});fade.onfinish=()=>{grow.cancel();fade.cancel()}};
+  grow.onfinish=land;setTimeout(land,1500)}
 $('chap').innerHTML=CH.map((c,i)=>`<button data-go="${c.i}" title="${c.name}" aria-label="${c.name}"><i></i></button>`).join('');
 $('map').innerHTML=`<button class="btn x" id="mx" style="margin:0">Close</button><h2>${TITLE}</h2><ol>`+CH.map(c=>`<li><button data-go="${c.i}">${c.name}</button><small>${c.steps.map(i=>F[i].h).filter(Boolean).slice(0,3).join(' ')}</small></li>`).join('')+'</ol>';
 const mapp=()=>$('map').open?$('map').close():$('map').showModal();
